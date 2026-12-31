@@ -1,44 +1,35 @@
 # opencode-rtk-plugin
 
-> An [OpenCode](https://opencode.ai) **v2** plugin that routes every shell
-> command through [`rtk`](https://github.com/rtk-ai/rtk), cutting LLM token
-> usage by **60-90%** on common dev commands.
+OpenCode v2 plugin that rewrites shell commands through
+[`rtk`](https://github.com/rtk-ai/rtk) to cut large language model (LLM) token
+usage by 60-90%.
 
-OpenCode sends tool output back to the model. `rtk` compresses that output
-(git, grep, ls, test runners, build logs, and more) into a token-efficient
-form before the model ever sees it. This plugin wires the two together.
-
-## Why
-
-- **Smaller context, lower cost.** Command output is the biggest hidden token
-  sink in an agent loop.
-- **No prompt changes.** Rewriting happens in the shell hook, transparently.
-- **Single source of truth.** All rewrite rules live in `rtk rewrite`; this
-  plugin is a thin delegating adapter, so rules never drift.
+`rtk rewrite` rewrites shell commands so command output reaches the model in a
+compressed form. This plugin delegates command rewriting to `rtk` from an
+OpenCode shell hook.
 
 ## Requirements
 
-- OpenCode **v2** (`opencode --version` reports 2.x).
-- `rtk` >= 0.23.0 on `PATH` — see [rtk-ai/rtk](https://github.com/rtk-ai/rtk):
-  `brew install rtk`
-- Node >= 22 to run the dev tooling (`markdownlint-cli2` needs it); `.nvmrc`
-  pins 24, matching CI. The plugin itself runs on Node 18+.
+- OpenCode v2 (`opencode --version` reports 2.x). The OpenCode v1 plugin API is
+  not supported.
+- `rtk` 0.23.0 or newer on `PATH`; see [rtk-ai/rtk](https://github.com/rtk-ai/rtk)
+  (`brew install rtk`).
+- Node 18 or newer to run the plugin (`engines` in `package.json`). Development
+  tooling needs Node 22 or newer; `.nvmrc` pins 24, matching CI.
 
 ## Install
 
-### From npm
-
-```bash
+```sh
 opencode plugin add opencode-rtk-plugin
 ```
 
-### From GitHub
+From GitHub:
 
-```bash
+```sh
 opencode plugin add github:singlebarrellabs/opencode-rtk-plugin
 ```
 
-Or add it to `opencode.json(c)` directly:
+Or list it in `opencode.json` or `opencode.jsonc`:
 
 ```jsonc
 {
@@ -47,16 +38,24 @@ Or add it to `opencode.json(c)` directly:
 }
 ```
 
-### Manual
-
-Copy this directory to `.opencode/plugins/opencode-rtk-plugin/` (project) or
-`~/.config/opencode/plugins/opencode-rtk-plugin/` (global), then list it:
+Manual install: copy this directory to `.opencode/plugins/opencode-rtk-plugin/`
+(project) or `~/.config/opencode/plugins/opencode-rtk-plugin/` (global), then
+reference it in `plugins`:
 
 ```jsonc
 {
   "plugins": [{ "package": "./.opencode/plugins/opencode-rtk-plugin" }]
 }
 ```
+
+## Usage
+
+Run shell commands in OpenCode as usual. The plugin calls
+`rtk rewrite <command>` and replaces the command with rtk's output when it
+differs, so the model receives compressed output without prompt changes.
+
+If `rtk` is missing, times out, or errors, or returns empty or unchanged output,
+the original command runs unchanged.
 
 ## Options
 
@@ -75,62 +74,46 @@ Copy this directory to `.opencode/plugins/opencode-rtk-plugin/` (project) or
 }
 ```
 
-| Option      | Default | Description                          |
-| ----------- | ------- | ------------------------------------ |
-| `binary`    | `"rtk"` | Path or name of the rtk executable.  |
-| `timeoutMs` | `5000`  | Per-rewrite timeout in milliseconds. |
-| `enabled`   | `true`  | Set `false` to disable the plugin.   |
+| Option      | Default | Description                                       |
+| ----------- | ------- | ------------------------------------------------- |
+| `binary`    | `"rtk"` | Path or name of the rtk executable.               |
+| `timeoutMs` | `5000`  | Per-rewrite timeout in milliseconds (1-600000).   |
+| `enabled`   | `true`  | Set `false` to disable the plugin.                |
 
-## How it works
-
-The plugin registers one OpenCode v2 shell hook:
-
-```js
-ctx.shell.hook("create.before", (event) => {
-  // event.command is the command about to run; mutate it to rewrite
-});
-```
-
-For each shell command it runs `rtk rewrite <command>` and replaces the command
-with rtk's output when it differs. If `rtk` is missing, times out, or errors,
-the original command runs unchanged.
-
-## Compatibility
-
-- Targets **OpenCode v2** (`plugins` config + `id`/`setup` plugin definition).
-  OpenCode v1 used a different plugin API and is not supported.
-- `rtk` ships hooks for Claude Code, Codex, Cursor, Gemini CLI, Copilot and
-  others. OpenCode is not among them, so this plugin fills that gap.
+An invalid `timeoutMs` falls back to the default, and a blank `binary` falls
+back to `"rtk"`. The plugin kills an rtk process that exceeds the timeout.
 
 ## Prereleases
 
-Every push to a PR publishes an installable beta to the npm `beta` dist-tag:
+Each non-draft, same-repo, non-dependabot pull request publishes a beta to the
+npm `beta` dist-tag:
 
-```bash
+```sh
 opencode plugin add opencode-rtk-plugin@beta
 ```
 
-## Releases (maintainers)
+## Development
 
-All publishing happens in GitHub Actions via npm **trusted publishing** (OIDC
-provenance). Never publish from a local shell.
+```sh
+npm install
+npm run check
+```
 
-`.github/workflows/ci.yml` is the single workflow file (npm allows one trusted
-publisher per package; the workflow filename must stay `ci.yml`):
+`npm run check` runs Biome, `markdownlint-cli2`, `node --check index.js`, and the
+`node:test` suite. Tests use a fake `rtk` executable, so they need no `rtk`
+install. CI runs the same lint and test scripts with Node 24.
 
-- `test` — lint + plugin-export smoke check on `main` and PRs (Node 24).
-- push to `main` → `publish` job publishes the next patch to `latest`, pushes a
-  `vX.Y.Z` tag, and opens a GitHub release. The version is the highest of the
-  newest stable `vX.Y.Z` tag and the registry's `latest`, plus a patch, so
-  repeated merges never collide; an intentional minor/major bump in
-  `package.json` is honored. A publish that hits `E409` bumps a patch and
-  retries (bounded), because the registry read can lag a fresh publish.
-- tag `v*-beta*` → `publish` job publishes `beta` + a prerelease GitHub release.
-- every PR push → `prerelease` job publishes `<version>-beta.<run_number>` to
-  `beta` (same-repo, non-draft, non-dependabot PRs; re-runs deduped).
-- manual dispatch → next `-beta.X` staging publish from `main`, no git change.
+## Releases
+
+Publishing runs only in GitHub Actions through npm trusted publishing
+(OpenID Connect, OIDC) from `.github/workflows/ci.yml`; do not publish from a
+local shell. Shipping pushes to `main` publish the next patch to `latest` and
+push a `vX.Y.Z` tag and GitHub release; `v*-beta*` tags publish `beta`, each
+non-draft, same-repo, non-dependabot pull request publishes a beta prerelease,
+and manual dispatch on `main` publishes the next staging beta. Full rules and
+version derivation are in [RELEASING.md](RELEASING.md).
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). `rtk` itself is Apache-2.0 and is **not**
-bundled or vendored here.
+Released under the MIT license; see [LICENSE](./LICENSE). `rtk` is not bundled
+or vendored here.
