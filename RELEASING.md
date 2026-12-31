@@ -1,11 +1,10 @@
 # Releasing
 
-Publishing runs only in GitHub Actions through npm trusted publishing (OpenID
+Publishing runs in GitHub Actions through npm trusted publishing (OpenID
 Connect, OIDC), which generates provenance. Do not publish from a local shell.
 
-`.github/workflows/ci.yml` is the single workflow file. npm allows one trusted
-publisher per package, and the configured filename is `ci.yml`, so keep that
-name.
+`.github/workflows/ci.yml` is the single workflow file, and its filename is the
+configured npm trusted publisher for this package; keep that name.
 
 ## Jobs and triggers
 
@@ -24,9 +23,9 @@ name.
     The published version is the higher of the newest stable `vX.Y.Z` tag and
     the registry `latest`, plus a patch. An intentional minor or major version
     in `package.json` is published as-is. A publish that hits a version conflict
-    on `latest` bumps a patch and retries (up to two bumps); transient failures
-    retry up to five times. After publishing, CI pushes a `vX.Y.Z` tag and
-    creates a GitHub release.
+    on `latest` bumps a patch and retries (up to two bumps); the workflow makes
+    up to five publish attempts for transient failures. After publishing, CI
+    pushes a `vX.Y.Z` tag and creates a GitHub release.
   - `v*-beta*` tag: requires a `vX.Y.Z-beta.N` tag; publishes that version to
     `beta` and creates a prerelease GitHub release.
   - Manual dispatch on `main`: publishes the next `-beta.X` staging version
