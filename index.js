@@ -40,7 +40,7 @@ function rewriteCommand(binary, command, timeoutMs) {
       child = execFile(
         binary,
         ["rewrite", command],
-        { timeout: 0, encoding: "utf8" },
+        { timeout: 0, encoding: "utf8", windowsHide: true },
         (_err, stdout) => {
           const out = String(stdout ?? "").trim();
           done(out && out !== command ? out : null);
